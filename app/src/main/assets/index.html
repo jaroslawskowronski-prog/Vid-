@@ -1,0 +1,943 @@
+
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ALPR Vision AI - Rozpoznawanie Tablic i Pojazdów</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            950: '#0a0f1c',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0a0f1c;
+            color: #e2e8f0;
+        }
+        /* Niestandardowy pasek przewijania */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        /* Animacja skanowania */
+        @keyframes scanline {
+            0% { transform: translateY(-100%); opacity: 0; }
+            15% { opacity: 1; }
+            85% { opacity: 1; }
+            100% { transform: translateY(100vh); opacity: 0; }
+        }
+        .scan-overlay {
+            background: linear-gradient(to bottom, transparent, rgba(16, 185, 129, 0.25) 50%, rgba(16, 185, 129, 0.8) 100%);
+            height: 40px;
+            width: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            animation: scanline 2.2s linear infinite;
+            display: none;
+        }
+        .scanning .scan-overlay {
+            display: block;
+        }
+        /* Stylizacja polskiej tablicy rejestracyjnej */
+        .license-plate {
+            background: #ffffff;
+            color: #0f172a;
+            border: 2px solid #1e293b;
+            border-radius: 6px;
+            display: inline-flex;
+            align-items: stretch;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+        }
+        .license-plate-eu {
+            background: #003399;
+            color: #ffffff;
+            font-size: 0.6rem;
+            padding: 2px 5px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            font-weight: 700;
+            line-height: 1.1;
+        }
+        .license-plate-text {
+            padding: 2px 10px;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+        }
+        .drop-active {
+            border-color: #10b981 !important;
+            background-color: rgba(16, 185, 129, 0.08) !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Nagłówek -->
+    <header class="border-b border-slate-800/80 bg-slate-900/80 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                    <i class="fa-solid fa-car-rear text-white text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                        ALPR Vision <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">AI</span>
+                    </h1>
+                    <p class="text-xs text-slate-400 hidden sm:block">System rozpoznawania tablic rejestracyjnych i analizy pojazdów z wideo</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-3">
+                <div id="statusBadge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/80 text-xs font-medium text-slate-300">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span id="statusBadgeText">Gotowy do pracy</span>
+                </div>
+                <button id="exportCsvBtn" disabled class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-sm font-medium text-white border border-slate-700 transition">
+                    <i class="fa-solid fa-file-csv text-emerald-400"></i>
+                    <span class="hidden sm:inline">Eksport CSV</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Główna zawartość -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        
+        <!-- Sekcja wideo i sterowania -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Lewa kolumna: Odtwarzacz wideo i strefa wgrywania (7/12) -->
+            <div class="lg:col-span-7 flex flex-col gap-4">
+                
+                <!-- Strefa Drag & Drop (widoczna gdy brak wideo lub do zmiany pliku) -->
+                <div id="uploadZone" class="border-2 border-dashed border-slate-700 hover:border-sky-500/60 bg-slate-900/60 rounded-2xl p-6 text-center transition cursor-pointer group">
+                    <input type="file" id="videoInput" accept="video/*" class="hidden">
+                    <div class="w-12 h-12 rounded-2xl bg-slate-800 group-hover:bg-sky-500/10 flex items-center justify-center mx-auto mb-3 transition">
+                        <i class="fa-solid fa-cloud-arrow-up text-xl text-sky-400"></i>
+                    </div>
+                    <h2 class="text-sm font-semibold text-white">Przeciągnij i upuść plik wideo tutaj</h2>
+                    <p class="text-xs text-slate-400 mt-1">lub kliknij, aby wybrać nagranie z telefonu lub komputera (MP4, MOV, WebM)</p>
+                </div>
+
+                <!-- Kontener odtwarzacza wideo -->
+                <div id="videoContainer" class="hidden relative bg-black rounded-2xl overflow-hidden border border-slate-800 shadow-2xl">
+                    <video id="videoPlayer" class="w-full max-h-[420px] object-contain mx-auto" controls playsinline crossorigin="anonymous"></video>
+                    <div class="scan-overlay"></div>
+                    
+                    <!-- Pasek informacyjny na wideo -->
+                    <div class="absolute top-3 left-3 flex items-center gap-2 pointer-events-none">
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-950/80 backdrop-blur text-[11px] font-mono text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            REC: <span id="videoTimeDisplay">00:00</span> / <span id="videoDurationDisplay">00:00</span>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Ukryty canvas do przechwytywania klatek -->
+                <canvas id="captureCanvas" class="hidden"></canvas>
+            </div>
+
+            <!-- Prawa kolumna: Panel sterowania analizą (5/12) -->
+            <div class="lg:col-span-5 flex flex-col gap-4">
+                <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-col gap-5 h-full justify-between">
+                    
+                    <div class="space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-sliders text-sky-400"></i>
+                                Panel Sterowania Analizą
+                            </h3>
+                            <button id="changeVideoBtn" class="hidden text-xs text-sky-400 hover:text-sky-300 transition flex items-center gap-1">
+                                <i class="fa-solid fa-rotate"></i> Zmień wideo
+                            </button>
+                        </div>
+
+                        <!-- Metadane nagrania -->
+                        <div id="videoMetaBox" class="hidden bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 text-xs space-y-1.5">
+                            <div class="flex justify-between">
+                                <span class="text-slate-400">Plik:</span>
+                                <span id="metaFileName" class="text-slate-200 font-medium truncate max-w-[200px]">-</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-slate-400">Data nagrania (bazowa):</span>
+                                <span id="metaFileDate" class="text-emerald-400 font-mono">-</span>
+                            </div>
+                        </div>
+
+                        <!-- Ustawienia skanowania -->
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="intervalSelect" class="block text-xs font-medium text-slate-400 mb-1.5">Interwał skanowania</label>
+                                <select id="intervalSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500 transition">
+                                    <option value="1">Co 1 sekundę</option>
+                                    <option value="2" selected>Co 2 sekundy</option>
+                                    <option value="3">Co 3 sekundy</option>
+                                    <option value="5">Co 5 sekund</option>
+                                    <option value="10">Co 10 sekund</option>
+                                </select>
+                            </div>
+                            <div class="flex flex-col justify-end">
+                                <label class="flex items-center gap-2.5 cursor-pointer bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 hover:border-slate-600 transition">
+                                    <input type="checkbox" id="dedupeToggle" checked class="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 bg-slate-800 border-slate-600">
+                                    <span class="text-xs text-slate-200 font-medium">Unikaj duplikatów</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Pasek postępu automatycznego skanowania -->
+                        <div id="progressContainer" class="hidden space-y-2 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                            <div class="flex items-center justify-between text-xs">
+                                <span id="progressStatusText" class="text-emerald-400 font-medium flex items-center gap-1.5">
+                                    <i class="fa-solid fa-spinner fa-spin"></i> Skanowanie...
+                                </span>
+                                <span id="progressPercent" class="font-mono text-slate-300">0%</span>
+                            </div>
+                            <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                                <div id="progressBar" class="bg-gradient-to-r from-sky-500 to-emerald-400 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Komunikat błędu / statusu -->
+                        <div id="alertBox" class="hidden rounded-xl p-3 text-xs border flex items-start gap-2.5">
+                            <i id="alertIcon" class="fa-solid mt-0.5"></i>
+                            <div id="alertMessage" class="flex-1 leading-relaxed"></div>
+                        </div>
+                    </div>
+
+                    <!-- Przyciski akcji -->
+                    <div class="space-y-2.5 pt-2">
+                        <div class="flex gap-2.5">
+                            <button id="autoScanBtn" disabled class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                <span>Auto-skanuj wideo</span>
+                            </button>
+                            <button id="stopScanBtn" class="hidden py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg shadow-rose-900/30 transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-stop"></i>
+                                <span>Stop</span>
+                            </button>
+                        </div>
+
+                        <button id="manualScanBtn" disabled class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-sky-300 border border-sky-500/30 font-medium text-sm transition flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-camera"></i>
+                            <span>Analizuj tę klatkę</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sekcja podsumowania i wyników -->
+        <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-5">
+            
+            <!-- Pasek narzędzi wyników -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-list-check text-emerald-400"></i>
+                        Podsumowanie wykrytych pojazdów
+                    </h2>
+                    <span id="resultsCount" class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-mono font-semibold border border-slate-700">0</span>
+                </div>
+
+                <div class="flex items-center gap-2.5 w-full sm:w-auto">
+                    <div class="relative flex-1 sm:w-64">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                        <input type="text" id="searchInput" placeholder="Szukaj tablicy, marki, koloru..." class="w-full bg-slate-950 border border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition">
+                    </div>
+                    <button id="clearResultsBtn" disabled class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-950/60 hover:text-rose-400 hover:border-rose-500/40 disabled:opacity-40 disabled:cursor-not-allowed text-slate-400 border border-slate-700 text-xs font-medium transition" title="Wyczyść listę">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stan pusty -->
+            <div id="emptyState" class="py-12 text-center">
+                <div class="w-16 h-16 rounded-2xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-center mx-auto mb-3 text-slate-500">
+                    <i class="fa-solid fa-car-side text-2xl"></i>
+                </div>
+                <p class="text-sm font-medium text-slate-300">Brak przeanalizowanych pojazdów</p>
+                <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">Wgraj nagranie wideo, a następnie uruchom automatyczne skanowanie lub zatrzymaj wideo na wybranym pojeździe i kliknij „Analizuj tę klatkę”.</p>
+            </div>
+
+            <!-- Siatka kart z wykrytymi pojazdami -->
+            <div id="resultsGrid" class="hidden grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <!-- Karty będą dodawane dynamicznie przez JavaScript -->
+            </div>
+        </section>
+    </main>
+
+    <!-- Stopka -->
+    <footer class="border-t border-slate-800/60 py-4 text-center text-xs text-slate-500">
+        ALPR Vision AI &bull; Analiza obrazu w czasie rzeczywistym z wykorzystaniem Gemini API
+    </footer>
+
+    <!-- Modal do powiększania zrzutu ekranu -->
+    <div id="imageModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeModal()">
+        <div class="relative max-w-4xl w-full bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+                <div id="modalTitle" class="text-sm font-semibold text-white flex items-center gap-2"></div>
+                <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="bg-black flex items-center justify-center p-2">
+                <img id="modalImage" src="" alt="Powiększony zrzut pojazdu" class="max-h-[75vh] w-auto object-contain rounded-lg">
+            </div>
+            <div id="modalDetails" class="px-4 py-3 bg-slate-900/90 border-t border-slate-800 text-xs text-slate-300 flex flex-wrap gap-x-6 gap-y-2"></div>
+        </div>
+    </div>
+
+    <script>
+        // Konfiguracja Gemini API
+        const apiKey = ""; // Środowisko dostarcza klucz automatycznie
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+        // Stan aplikacji
+        let detectedVehicles = [];
+        let isScanning = false;
+        let stopRequested = false;
+        let baseVideoDate = new Date();
+        let currentVideoFile = null;
+
+        // Elementy DOM
+        const uploadZone = document.getElementById('uploadZone');
+        const videoInput = document.getElementById('videoInput');
+        const videoContainer = document.getElementById('videoContainer');
+        const videoPlayer = document.getElementById('videoPlayer');
+        const captureCanvas = document.getElementById('captureCanvas');
+        const changeVideoBtn = document.getElementById('changeVideoBtn');
+        const videoMetaBox = document.getElementById('videoMetaBox');
+        const metaFileName = document.getElementById('metaFileName');
+        const metaFileDate = document.getElementById('metaFileDate');
+        const videoTimeDisplay = document.getElementById('videoTimeDisplay');
+        const videoDurationDisplay = document.getElementById('videoDurationDisplay');
+
+        const intervalSelect = document.getElementById('intervalSelect');
+        const dedupeToggle = document.getElementById('dedupeToggle');
+        const autoScanBtn = document.getElementById('autoScanBtn');
+        const stopScanBtn = document.getElementById('stopScanBtn');
+        const manualScanBtn = document.getElementById('manualScanBtn');
+
+        const progressContainer = document.getElementById('progressContainer');
+        const progressStatusText = document.getElementById('progressStatusText');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressBar = document.getElementById('progressBar');
+
+        const alertBox = document.getElementById('alertBox');
+        const alertIcon = document.getElementById('alertIcon');
+        const alertMessage = document.getElementById('alertMessage');
+        const statusBadgeText = document.getElementById('statusBadgeText');
+
+        const resultsGrid = document.getElementById('resultsGrid');
+        const emptyState = document.getElementById('emptyState');
+        const resultsCount = document.getElementById('resultsCount');
+        const searchInput = document.getElementById('searchInput');
+        const clearResultsBtn = document.getElementById('clearResultsBtn');
+        const exportCsvBtn = document.getElementById('exportCsvBtn');
+
+        // Obsługa komunikatów (zamiast alert())
+        function showAlert(message, type = 'info') {
+            alertBox.classList.remove('hidden', 'bg-rose-950/50', 'border-rose-500/40', 'text-rose-200',
+                                      'bg-emerald-950/50', 'border-emerald-500/40', 'text-emerald-200',
+                                      'bg-sky-950/50', 'border-sky-500/40', 'text-sky-200');
+            alertIcon.className = 'fa-solid mt-0.5';
+
+            if (type === 'error') {
+                alertBox.classList.add('bg-rose-950/50', 'border-rose-500/40', 'text-rose-200');
+                alertIcon.classList.add('fa-circle-exclamation', 'text-rose-400');
+            } else if (type === 'success') {
+                alertBox.classList.add('bg-emerald-950/50', 'border-emerald-500/40', 'text-emerald-200');
+                alertIcon.classList.add('fa-circle-check', 'text-emerald-400');
+            } else {
+                alertBox.classList.add('bg-sky-950/50', 'border-sky-500/40', 'text-sky-200');
+                alertIcon.classList.add('fa-circle-info', 'text-sky-400');
+            }
+
+            alertMessage.textContent = message;
+        }
+
+        function hideAlert() {
+            alertBox.classList.add('hidden');
+        }
+
+        function setStatus(text) {
+            statusBadgeText.textContent = text;
+        }
+
+        // Formatowanie czasu (sekundy -> MM:SS)
+        function formatTime(seconds) {
+            if (!isFinite(seconds) || seconds < 0) return "00:00";
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        // Formatowanie daty i godziny
+        function formatDateTime(dateObj) {
+            const pad = (n) => String(n).padStart(2, '0');
+            return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}:${pad(dateObj.getSeconds())}`;
+        }
+
+        // Obsługa wgrywania wideo (Drag & Drop + Input)
+        uploadZone.addEventListener('click', () => videoInput.click());
+        changeVideoBtn.addEventListener('click', () => videoInput.click());
+
+        uploadZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadZone.classList.add('drop-active');
+        });
+
+        uploadZone.addEventListener('dragleave', () => {
+            uploadZone.classList.remove('drop-active');
+        });
+
+        uploadZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('drop-active');
+            const files = e.dataTransfer.files;
+            if (files.length > 0 && files[0].type.startsWith('video/')) {
+                loadVideoFile(files[0]);
+            } else {
+                showAlert('Proszę wybrać prawidłowy plik wideo (MP4, MOV, WebM itp.).', 'error');
+            }
+        });
+
+        videoInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                loadVideoFile(e.target.files[0]);
+            }
+        });
+
+        function loadVideoFile(file) {
+            hideAlert();
+            currentVideoFile = file;
+            const fileUrl = URL.createObjectURL(file);
+            videoPlayer.src = fileUrl;
+
+            // Ustalenie daty bazowej nagrania z metadanych pliku lub bieżącej daty
+            baseVideoDate = file.lastModified ? new Date(file.lastModified) : new Date();
+            metaFileName.textContent = file.name;
+            metaFileDate.textContent = formatDateTime(baseVideoDate);
+
+            uploadZone.classList.add('hidden');
+            videoContainer.classList.remove('hidden');
+            changeVideoBtn.classList.remove('hidden');
+            videoMetaBox.classList.remove('hidden');
+
+            videoPlayer.onloadedmetadata = () => {
+                videoDurationDisplay.textContent = formatTime(videoPlayer.duration);
+                autoScanBtn.disabled = false;
+                manualScanBtn.disabled = false;
+                setStatus('Wideo załadowane');
+                showAlert('Nagranie wideo zostało załadowane. Możesz rozpocząć automatyczne skanowanie lub analizować pojedyncze klatki.', 'info');
+            };
+
+            videoPlayer.ontimeupdate = () => {
+                videoTimeDisplay.textContent = formatTime(videoPlayer.currentTime);
+            };
+        }
+
+        // Przechwytywanie aktualnej klatki z wideo jako base64 JPEG
+        function captureCurrentFrame() {
+            const videoWidth = videoPlayer.videoWidth;
+            const videoHeight = videoPlayer.videoHeight;
+            if (!videoWidth || !videoHeight) return null;
+
+            // Skalowanie obrazu dla optymalnej szybkości wysyłki do API (max 1280px szerokości)
+            const maxDim = 1280;
+            let width = videoWidth;
+            let height = videoHeight;
+            if (width > maxDim) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+            }
+
+            captureCanvas.width = width;
+            captureCanvas.height = height;
+            const ctx = captureCanvas.getContext('2d');
+            ctx.drawImage(videoPlayer, 0, 0, width, height);
+
+            const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.85);
+            const base64Data = dataUrl.split(',')[1];
+            return { dataUrl, base64Data };
+        }
+
+        // Wywołanie Gemini API z exponential backoff
+        async function analyzeFrameWithGemini(base64Image) {
+            const prompt = `Jesteś zaawansowanym systemem ALPR/ANPR do rozpoznawania tablic rejestracyjnych i analizy pojazdów.
+Przeanalizuj dokładnie tę klatkę wideo z ulicy/drogi/parkingu.
+Zidentyfikuj główny, najlepiej widoczny pojazd (lub pojazd z najbardziej czytelną tablicą rejestracyjną).
+Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na zdjęciu nie ma żadnego pojazdu, ustaw vehicleDetected na false.`;
+
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: "image/jpeg",
+                                    data: base64Image
+                                }
+                            }
+                        ]
+                    }
+                ],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            vehicleDetected: { type: "BOOLEAN", description: "Czy na klatce znajduje się pojazd silnikowy." },
+                            licensePlate: { type: "STRING", description: "Odczytany numer tablicy rejestracyjnej (np. WA 12345) lub 'Nieczytelna' jeśli brak widocznej tablicy." },
+                            makeModel: { type: "STRING", description: "Szacowana marka i model pojazdu (np. Volkswagen Golf VII, Toyota Corolla)." },
+                            color: { type: "STRING", description: "Główny kolor nadwozia po polsku (np. Srebrny, Czarny, Biały, Czerwony)." },
+                            bodyType: { type: "STRING", description: "Typ nadwozia (np. Sedan, Hatchback, Kombi, SUV, Dostawczy, Ciężarowy, Motocykl)." },
+                            features: {
+                                type: "ARRAY",
+                                items: { type: "STRING" },
+                                description: "Lista innych cech charakterystycznych po polsku (np. bagażnik dachowy, przyciemniane szyby, naklejki, uszkodzenia, relingi, hak holowniczy)."
+                            }
+                        },
+                        required: ["vehicleDetected", "licensePlate", "makeModel", "color", "bodyType", "features"]
+                    }
+                }
+            };
+
+            const delays = [1000, 2000, 4000];
+            let lastError = null;
+
+            for (let attempt = 0; attempt <= delays.length; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+
+                    const result = await response.json();
+                    const textResponse = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (!textResponse) {
+                        throw new Error("Brak poprawnej odpowiedzi JSON z modelu AI.");
+                    }
+
+                    return JSON.parse(textResponse);
+                } catch (err) {
+                    lastError = err;
+                    if (attempt < delays.length) {
+                        await new Promise(res => setTimeout(res, delays[attempt]));
+                    }
+                }
+            }
+
+            throw lastError;
+        }
+
+        // Normalizacja tablicy do porównywania duplikatów
+        function normalizePlate(plate) {
+            if (!plate) return "";
+            return plate.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        }
+
+        // Dodanie wyniku do listy
+        function addVehicleRecord(aiData, dataUrl, videoTimestampSeconds) {
+            const rawPlate = (aiData.licensePlate || 'Nieczytelna').trim().toUpperCase();
+            const normPlate = normalizePlate(rawPlate);
+
+            // Sprawdzanie duplikatów
+            if (dedupeToggle.checked && normPlate && normPlate !== 'NIECZYTELNA' && normPlate !== 'BRAK') {
+                const exists = detectedVehicles.some(v => normalizePlate(v.licensePlate) === normPlate);
+                if (exists) {
+                    return false; // Duplikat pominięty
+                }
+            }
+
+            // Obliczenie dokładnej daty i godziny zarejestrowania na nagraniu
+            const recordDate = new Date(baseVideoDate.getTime() + (videoTimestampSeconds * 1000));
+
+            const vehicle = {
+                id: Date.now() + Math.random().toString(36).substring(2, 7),
+                imageUrl: dataUrl,
+                licensePlate: rawPlate,
+                makeModel: aiData.makeModel || 'Nieznany model',
+                color: aiData.color || 'Nieokreślony',
+                bodyType: aiData.bodyType || 'Pojazd',
+                features: Array.isArray(aiData.features) ? aiData.features : [],
+                videoTimeSec: videoTimestampSeconds,
+                videoTimeFormatted: formatTime(videoTimestampSeconds),
+                recordedAt: formatDateTime(recordDate)
+            };
+
+            detectedVehicles.unshift(vehicle); // Najnowsze na górze
+            renderResults();
+            return true;
+        }
+
+        // Ręczna analiza bieżącej klatki
+        manualScanBtn.addEventListener('click', async () => {
+            if (isScanning || !videoPlayer.src) return;
+            videoPlayer.pause();
+            hideAlert();
+
+            const frame = captureCurrentFrame();
+            if (!frame) {
+                showAlert('Nie udało się przechwycić klatki wideo.', 'error');
+                return;
+            }
+
+            manualScanBtn.disabled = true;
+            autoScanBtn.disabled = true;
+            videoContainer.classList.add('scanning');
+            setStatus('Analiza klatki...');
+            manualScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Analizowanie przez AI...</span>`;
+
+            try {
+                const currentTime = videoPlayer.currentTime;
+                const analysis = await analyzeFrameWithGemini(frame.base64Data);
+
+                if (!analysis.vehicleDetected) {
+                    showAlert(`Na klatce (${formatTime(currentTime)}) nie wykryto żadnego pojazdu.`, 'info');
+                } else {
+                    const added = addVehicleRecord(analysis, frame.dataUrl, currentTime);
+                    if (added) {
+                        showAlert(`Wykryto: ${analysis.makeModel} (${analysis.licensePlate})`, 'success');
+                    } else {
+                        showAlert(`Pojazd z tablicą ${analysis.licensePlate} już znajduje się na liście (pominięto duplikat).`, 'info');
+                    }
+                }
+            } catch (error) {
+                console.error(error);
+                showAlert(`Błąd podczas analizy klatki: ${error.message}`, 'error');
+            } finally {
+                manualScanBtn.disabled = false;
+                autoScanBtn.disabled = false;
+                videoContainer.classList.remove('scanning');
+                manualScanBtn.innerHTML = `<i class="fa-solid fa-camera"></i> <span>Analizuj tę klatkę</span>`;
+                setStatus('Gotowy do pracy');
+            }
+        });
+
+        // Automatyczne skanowanie całego wideo
+        autoScanBtn.addEventListener('click', async () => {
+            if (isScanning || !videoPlayer.src) return;
+            const duration = videoPlayer.duration;
+            if (!duration || !isFinite(duration)) {
+                showAlert('Nie można odczytać długości wideo.', 'error');
+                return;
+            }
+
+            hideAlert();
+            isScanning = true;
+            stopRequested = false;
+            videoPlayer.pause();
+
+            const interval = parseInt(intervalSelect.value, 10) || 2;
+            const startTime = 0;
+
+            autoScanBtn.classList.add('hidden');
+            stopScanBtn.classList.remove('hidden');
+            manualScanBtn.disabled = true;
+            progressContainer.classList.remove('hidden');
+            videoContainer.classList.add('scanning');
+            setStatus('Auto-skanowanie...');
+
+            let addedCount = 0;
+            let scannedCount = 0;
+
+            try {
+                for (let t = startTime; t < duration; t += interval) {
+                    if (stopRequested) break;
+
+                    // Aktualizacja paska postępu
+                    const pct = Math.min(100, Math.round((t / duration) * 100));
+                    progressBar.style.width = `${pct}%`;
+                    progressPercent.textContent = `${pct}%`;
+                    progressStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Skanowanie klatki ${formatTime(t)} / ${formatTime(duration)}`;
+
+                    // Przeskok wideo do wyznaczonego czasu
+                    await seekVideo(t);
+
+                    const frame = captureCurrentFrame();
+                    if (frame) {
+                        scannedCount++;
+                        try {
+                            const analysis = await analyzeFrameWithGemini(frame.base64Data);
+                            if (analysis && analysis.vehicleDetected) {
+                                const added = addVehicleRecord(analysis, frame.dataUrl, t);
+                                if (added) addedCount++;
+                            }
+                        } catch (frameErr) {
+                            console.warn(`Błąd na klatce ${t}s:`, frameErr);
+                        }
+                    }
+                }
+
+                progressBar.style.width = stopRequested ? progressBar.style.width : '100%';
+                progressPercent.textContent = stopRequested ? progressPercent.textContent : '100%';
+                progressStatusText.innerHTML = stopRequested
+                    ? `<i class="fa-solid fa-circle-pause text-amber-400"></i> Przerwano`
+                    : `<i class="fa-solid fa-circle-check text-emerald-400"></i> Zakończono`;
+
+                showAlert(
+                    stopRequested
+                        ? `Skanowanie zatrzymane. Przeanalizowano ${scannedCount} klatek, dodano ${addedCount} pojazdów.`
+                        : `Skanowanie zakończone! Przeanalizowano ${scannedCount} klatek, wykryto i dodano ${addedCount} nowych pojazdów.`,
+                    'success'
+                );
+            } finally {
+                isScanning = false;
+                autoScanBtn.classList.remove('hidden');
+                stopScanBtn.classList.add('hidden');
+                manualScanBtn.disabled = false;
+                videoContainer.classList.remove('scanning');
+                setStatus('Gotowy do pracy');
+            }
+        });
+
+        stopScanBtn.addEventListener('click', () => {
+            if (isScanning) {
+                stopRequested = true;
+                progressStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Zatrzymywanie...`;
+            }
+        });
+
+        // Pomocnicza funkcja do oczekiwania na przeskok wideo
+        function seekVideo(timeInSeconds) {
+            return new Promise((resolve) => {
+                const onSeeked = () => {
+                    videoPlayer.removeEventListener('seeked', onSeeked);
+                    // Krótkie opóźnienie aby upewnić się, że klatka została wyrenderowana
+                    setTimeout(resolve, 150);
+                };
+                videoPlayer.addEventListener('seeked', onSeeked);
+                videoPlayer.currentTime = timeInSeconds;
+            });
+        }
+
+        // Renderowanie wyników z uwzględnieniem filtra wyszukiwania
+        function renderResults() {
+            const query = searchInput.value.trim().toLowerCase();
+            const filtered = detectedVehicles.filter(v => {
+                if (!query) return true;
+                return (
+                    v.licensePlate.toLowerCase().includes(query) ||
+                    v.makeModel.toLowerCase().includes(query) ||
+                    v.color.toLowerCase().includes(query) ||
+                    v.bodyType.toLowerCase().includes(query) ||
+                    v.features.some(f => f.toLowerCase().includes(query))
+                );
+            });
+
+            resultsCount.textContent = filtered.length;
+            exportCsvBtn.disabled = detectedVehicles.length === 0;
+            clearResultsBtn.disabled = detectedVehicles.length === 0;
+
+            if (filtered.length === 0) {
+                resultsGrid.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                emptyState.querySelector('p').textContent = detectedVehicles.length > 0
+                    ? 'Brak pojazdów pasujących do wyszukiwania'
+                    : 'Brak przeanalizowanych pojazdów';
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            resultsGrid.classList.remove('hidden');
+
+            resultsGrid.innerHTML = filtered.map(v => `
+                <article class="bg-slate-950/70 border border-slate-800 hover:border-slate-600 rounded-2xl overflow-hidden flex flex-col transition shadow-lg group">
+                    <!-- Zrzut ekranu -->
+                    <div class="relative h-44 bg-black overflow-hidden cursor-pointer" onclick="openModal('${v.id}')">
+                        <img src="${v.imageUrl}" alt="Pojazd ${v.licensePlate}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                        <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
+                        <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between">
+                            <span class="px-2 py-0.5 rounded-md bg-slate-900/90 text-[11px] font-mono text-emerald-400 border border-emerald-500/30">
+                                <i class="fa-regular fa-clock mr-1"></i>${v.videoTimeFormatted}
+                            </span>
+                            <span class="w-7 h-7 rounded-lg bg-slate-900/80 text-white flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition">
+                                <i class="fa-solid fa-magnifying-glass-plus"></i>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Treść karty -->
+                    <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+                        <div class="space-y-3">
+                            <!-- Tablica rejestracyjna -->
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="license-plate">
+                                    <div class="license-plate-eu">
+                                        <span class="text-[8px] text-amber-300">★★★</span>
+                                        <span>PL</span>
+                                    </div>
+                                    <div class="license-plate-text">${escapeHtml(v.licensePlate)}</div>
+                                </div>
+                                <button onclick="jumpToTime(${v.videoTimeSec})" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/20 hover:text-sky-300 text-slate-400 border border-slate-700 transition" title="Przejdź do tego momentu na nagraniu">
+                                    <i class="fa-solid fa-play text-[9px] mr-1"></i>Skocz
+                                </button>
+                            </div>
+
+                            <!-- Marka, model, kolor -->
+                            <div>
+                                <h3 class="text-sm font-bold text-white leading-snug">${escapeHtml(v.makeModel)}</h3>
+                                <div class="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-slate-300">
+                                    <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700">
+                                        <i class="fa-solid fa-palette text-sky-400 mr-1"></i>${escapeHtml(v.color)}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700">
+                                        <i class="fa-solid fa-car text-emerald-400 mr-1"></i>${escapeHtml(v.bodyType)}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Cechy charakterystyczne -->
+                            ${v.features.length > 0 ? `
+                                <div class="flex flex-wrap gap-1.5 pt-1">
+                                    ${v.features.map(f => `
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-300">
+                                            ${escapeHtml(f)}
+                                        </span>
+                                    `).join('')}
+                                </div>
+                            ` : '<p class="text-[11px] text-slate-500 italic">Brak dodatkowych cech szczególnych</p>'}
+                        </div>
+
+                        <!-- Data zarejestrowania -->
+                        <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+                            <span><i class="fa-regular fa-calendar mr-1.5"></i>${v.recordedAt}</span>
+                        </div>
+                    </div>
+                </article>
+            `).join('');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // Skok do czasu w odtwarzaczu wideo
+        window.jumpToTime = function(seconds) {
+            if (!videoPlayer.src) return;
+            videoPlayer.currentTime = seconds;
+            videoPlayer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        // Obsługa modala powiększenia
+        window.openModal = function(id) {
+            const v = detectedVehicles.find(item => item.id === id);
+            if (!v) return;
+
+            document.getElementById('modalImage').src = v.imageUrl;
+            document.getElementById('modalTitle').innerHTML = `
+                <span class="font-mono text-emerald-400">${escapeHtml(v.licensePlate)}</span>
+                <span class="text-slate-500">|</span>
+                <span>${escapeHtml(v.makeModel)}</span>
+            `;
+            document.getElementById('modalDetails').innerHTML = `
+                <div><span class="text-slate-500">Kolor:</span> <span class="text-white">${escapeHtml(v.color)}</span></div>
+                <div><span class="text-slate-500">Nadwozie:</span> <span class="text-white">${escapeHtml(v.bodyType)}</span></div>
+                <div><span class="text-slate-500">Czas na wideo:</span> <span class="text-emerald-400 font-mono">${v.videoTimeFormatted}</span></div>
+                <div><span class="text-slate-500">Data rejestracji:</span> <span class="text-white font-mono">${v.recordedAt}</span></div>
+                ${v.features.length > 0 ? `<div class="w-full"><span class="text-slate-500">Cechy:</span> <span class="text-slate-200">${v.features.map(escapeHtml).join(', ')}</span></div>` : ''}
+            `;
+            document.getElementById('imageModal').classList.remove('hidden');
+        };
+
+        window.closeModal = function() {
+            document.getElementById('imageModal').classList.add('hidden');
+        };
+
+        // Wyszukiwanie
+        searchInput.addEventListener('input', renderResults);
+
+        // Czyszczenie wyników
+        clearResultsBtn.addEventListener('click', () => {
+            detectedVehicles = [];
+            renderResults();
+            showAlert('Lista wyników została wyczyszczona.', 'info');
+        });
+
+        // Eksport do CSV
+        exportCsvBtn.addEventListener('click', () => {
+            if (detectedVehicles.length === 0) return;
+
+            const headers = ['Data rejestracji', 'Czas na wideo', 'Tablica rejestracyjna', 'Marka i model', 'Kolor', 'Typ nadwozia', 'Cechy charakterystyczne'];
+            const rows = detectedVehicles.map(v => [
+                v.recordedAt,
+                v.videoTimeFormatted,
+                v.licensePlate,
+                v.makeModel,
+                v.color,
+                v.bodyType,
+                v.features.join('; ')
+            ].map(field => `"${String(field).replace(/"/g, '""')}"`).join(','));
+
+            // Dodanie BOM dla poprawnego wyświetlania polskich znaków w Excelu
+            const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+
+            const link = document.createElement('a');
+            link.href = url;
+            const dateStr = new Date().toISOString().slice(0, 10);
+            link.download = `ALPR_raport_pojazdow_${dateStr}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showAlert('Raport CSV został wygenerowany i pobrany.', 'success');
+        });
+    </script>
+</body>
+</html>
