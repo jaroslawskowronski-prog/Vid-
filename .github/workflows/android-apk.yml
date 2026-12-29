@@ -1,0 +1,58 @@
+name: Build ALPR Vision AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobierz kod
+        uses: actions/checkout@v4
+
+      - name: Pobierz model YOLOv11 do detekcji tablic
+        run: |
+          mkdir -p app/src/main/assets/models
+          curl --fail --location --retry 3 \
+            "https://huggingface.co/morsetechlab/yolov11-license-plate-detection/resolve/main/license-plate-finetune-v1n.onnx" \
+            --output app/src/main/assets/models/license-plate-finetune-v1n.onnx
+          test -s app/src/main/assets/models/license-plate-finetune-v1n.onnx
+
+      - name: Pobierz model YOLOv8n do detekcji pojazdów
+        run: |
+          curl --fail --location --retry 3 \
+            "https://huggingface.co/unileon-robotics/YOLO8-ONNX/resolve/main/yolov8n.onnx" \
+            --output app/src/main/assets/models/yolov8n.onnx
+          test -s app/src/main/assets/models/yolov8n.onnx
+
+      - name: Skonfiguruj JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Skonfiguruj Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Zainstaluj wymagany Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Skonfiguruj Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Sprawdź i zbuduj APK debug
+        run: gradle --no-daemon clean assembleDebug
+
+      - name: Udostępnij APK jako artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALPR-Vision-AI-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

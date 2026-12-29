@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pl" class="dark">
 <head>
@@ -30,6 +29,9 @@
                 }
             }
         }
+
+
+
     </script>
     <style>
         body {
@@ -143,6 +145,33 @@
     <!-- Główna zawartość -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         
+        <!-- Konfiguracja AI i kamera IP RTSP (moduł natywny Android) -->
+        <section class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-bold text-white"><i class="fa-solid fa-video text-emerald-400 mr-2"></i>Kamera IP na żywo (RTSP)</h2>
+                <span id="rtspStatus" class="text-xs text-slate-400">Niepołączono</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <input id="rtspHost" placeholder="Adres RTSP, np. 192.168.1.20" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                <input id="rtspPort" type="number" value="554" placeholder="Port" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                <input id="rtspUser" placeholder="Login kamery" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                <input id="rtspPass" type="password" placeholder="Hasło kamery" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+            </div>
+            <input id="rtspPath" value="/" placeholder="Ścieżka strumienia, np. /Streaming/Channels/101" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+            <div class="flex flex-wrap gap-2">
+                <button id="rtspConnect" class="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-sm">Połącz z kamerą</button>
+                <button id="rtspDisconnect" class="px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm">Rozłącz</button>
+                <button id="rtspAnalyze" class="px-3 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-sm">Analizuj klatkę na żywo</button>
+
+            </div>
+            <div class="text-xs font-semibold text-slate-300 pt-2 border-t border-slate-800">Opcjonalna druga opinia Gemini — tylko po ręcznym uruchomieniu</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input id="geminiKey" type="password" placeholder="Wklej własny klucz Gemini API" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                <button id="saveGeminiKey" class="px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm">Zapisz klucz Gemini bezpiecznie</button>
+            </div>
+            <p class="text-[11px] text-slate-500">Lokalna analiza nagrania nie korzysta z Gemini. Gemini jest opcjonalny i uruchamia się wyłącznie po ręcznym wybraniu analizy pojedynczej klatki. Klucz jest zapisany w zaszyfrowanych preferencjach Androida.</p>
+        </section>
+
         <!-- Sekcja wideo i sterowania -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
@@ -249,7 +278,7 @@
                         <div class="flex gap-2.5">
                             <button id="autoScanBtn" disabled class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 transition flex items-center justify-center gap-2">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                <span>Auto-skanuj wideo</span>
+                                <span>Analizuj lokalnie całe nagranie</span>
                             </button>
                             <button id="stopScanBtn" class="hidden py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm shadow-lg shadow-rose-900/30 transition flex items-center justify-center gap-2">
                                 <i class="fa-solid fa-stop"></i>
@@ -259,8 +288,17 @@
 
                         <button id="manualScanBtn" disabled class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-sky-300 border border-sky-500/30 font-medium text-sm transition flex items-center justify-center gap-2">
                             <i class="fa-solid fa-camera"></i>
-                            <span>Analizuj tę klatkę</span>
+                            <span>Sprawdź klatkę w Gemini (online)</span>
                         </button>
+                        <div class="rounded-xl border border-sky-500/30 bg-slate-950/70 p-3 space-y-2">
+                            <div class="text-xs font-semibold text-sky-300">Lokalna analiza OCR w tle (bez Gemini)</div>
+                            <p class="text-[11px] text-slate-400">Analizuje linie tekstu z nagrania i filtruje je po proporcjach obrazu oraz formacie przypominającym polską tablicę. To kandydaci do ręcznej weryfikacji, a nie potwierdzone odczyty ani pełna detekcja tablic.</p>
+                            <div class="flex gap-2">
+                                <span class="text-[11px] text-slate-400">Sterowanie analizą znajduje się przy odtwarzaczu.</span>
+                            </div>
+                            <div id="offlineStatus" class="text-[11px] text-slate-400">Gotowy</div>
+                            <div id="offlineCandidates" class="space-y-1 text-xs"></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -308,7 +346,7 @@
 
     <!-- Stopka -->
     <footer class="border-t border-slate-800/60 py-4 text-center text-xs text-slate-500">
-        ALPR Vision AI &bull; Analiza obrazu w czasie rzeczywistym z wykorzystaniem Gemini API
+        ALPR Vision AI &bull; Lokalny OCR oraz opcjonalna analiza Gemini uruchamiana ręcznie
     </footer>
 
     <!-- Modal do powiększania zrzutu ekranu -->
@@ -328,9 +366,12 @@
     </div>
 
     <script>
-        // Konfiguracja Gemini API
-        const apiKey = ""; // Środowisko dostarcza klucz automatycznie
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+        // Klucz Gemini jest przechowywany po stronie Androida w zaszyfrowanych preferencjach.
+        const apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent';
+        async function getGeminiKey() {
+            if (window.AndroidBridge && AndroidBridge.getGeminiApiKey) return AndroidBridge.getGeminiApiKey();
+            return localStorage.getItem('alpr_gemini_key') || '';
+        }
 
         // Stan aplikacji
         let detectedVehicles = [];
@@ -466,8 +507,9 @@
 
             videoPlayer.onloadedmetadata = () => {
                 videoDurationDisplay.textContent = formatTime(videoPlayer.duration);
-                autoScanBtn.disabled = false;
+                autoScanBtn.disabled = !(window.AndroidBridge && AndroidBridge.startOfflineAnalysis);
                 manualScanBtn.disabled = false;
+                autoScanBtn.disabled = !(window.AndroidBridge && AndroidBridge.startOfflineAnalysis);
                 setStatus('Wideo załadowane');
                 showAlert('Nagranie wideo zostało załadowane. Możesz rozpocząć automatyczne skanowanie lub analizować pojedyncze klatki.', 'info');
             };
@@ -552,7 +594,7 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
                 try {
                     const response = await fetch(apiUrl, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': await getGeminiKey() },
                         body: JSON.stringify(payload)
                     });
 
@@ -585,7 +627,7 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
         }
 
         // Dodanie wyniku do listy
-        function addVehicleRecord(aiData, dataUrl, videoTimestampSeconds) {
+        function addVehicleRecord(aiData, dataUrl, videoTimestampSeconds, captureDate = null) {
             const rawPlate = (aiData.licensePlate || 'Nieczytelna').trim().toUpperCase();
             const normPlate = normalizePlate(rawPlate);
 
@@ -598,7 +640,7 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
             }
 
             // Obliczenie dokładnej daty i godziny zarejestrowania na nagraniu
-            const recordDate = new Date(baseVideoDate.getTime() + (videoTimestampSeconds * 1000));
+            const recordDate = captureDate || new Date(baseVideoDate.getTime() + (videoTimestampSeconds * 1000));
 
             const vehicle = {
                 id: Date.now() + Math.random().toString(36).substring(2, 7),
@@ -610,7 +652,8 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
                 features: Array.isArray(aiData.features) ? aiData.features : [],
                 videoTimeSec: videoTimestampSeconds,
                 videoTimeFormatted: formatTime(videoTimestampSeconds),
-                recordedAt: formatDateTime(recordDate)
+                recordedAt: formatDateTime(recordDate),
+                source: captureDate ? 'Kamera IP' : 'Wideo'
             };
 
             detectedVehicles.unshift(vehicle); // Najnowsze na górze
@@ -634,7 +677,7 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
             autoScanBtn.disabled = true;
             videoContainer.classList.add('scanning');
             setStatus('Analiza klatki...');
-            manualScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Analizowanie przez AI...</span>`;
+            manualScanBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Weryfikacja Gemini...</span>`;
 
             try {
                 const currentTime = videoPlayer.currentTime;
@@ -655,109 +698,74 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
                 showAlert(`Błąd podczas analizy klatki: ${error.message}`, 'error');
             } finally {
                 manualScanBtn.disabled = false;
-                autoScanBtn.disabled = false;
+                autoScanBtn.disabled = !(window.AndroidBridge && AndroidBridge.startOfflineAnalysis);
                 videoContainer.classList.remove('scanning');
                 manualScanBtn.innerHTML = `<i class="fa-solid fa-camera"></i> <span>Analizuj tę klatkę</span>`;
                 setStatus('Gotowy do pracy');
             }
         });
 
-        // Automatyczne skanowanie całego wideo
-        autoScanBtn.addEventListener('click', async () => {
-            if (isScanning || !videoPlayer.src) return;
-            const duration = videoPlayer.duration;
-            if (!duration || !isFinite(duration)) {
-                showAlert('Nie można odczytać długości wideo.', 'error');
-                return;
-            }
-
-            hideAlert();
-            isScanning = true;
-            stopRequested = false;
-            videoPlayer.pause();
-
-            const interval = parseInt(intervalSelect.value, 10) || 2;
-            const startTime = 0;
-
-            autoScanBtn.classList.add('hidden');
-            stopScanBtn.classList.remove('hidden');
-            manualScanBtn.disabled = true;
-            progressContainer.classList.remove('hidden');
-            videoContainer.classList.add('scanning');
-            setStatus('Auto-skanowanie...');
-
-            let addedCount = 0;
-            let scannedCount = 0;
-
+        // Lokalna analiza całego nagrania działa niezależnie od widocznego odtwarzacza.
+        const offlineStatus = document.getElementById('offlineStatus');
+        const offlineCandidates = document.getElementById('offlineCandidates');
+        let offlinePollTimer = null;
+        function refreshOfflineStatus() {
+            if (!window.AndroidBridge || !AndroidBridge.getOfflineAnalysisStatus) return;
             try {
-                for (let t = startTime; t < duration; t += interval) {
-                    if (stopRequested) break;
-
-                    // Aktualizacja paska postępu
-                    const pct = Math.min(100, Math.round((t / duration) * 100));
-                    progressBar.style.width = `${pct}%`;
-                    progressPercent.textContent = `${pct}%`;
-                    progressStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Skanowanie klatki ${formatTime(t)} / ${formatTime(duration)}`;
-
-                    // Przeskok wideo do wyznaczonego czasu
-                    await seekVideo(t);
-
-                    const frame = captureCurrentFrame();
-                    if (frame) {
-                        scannedCount++;
-                        try {
-                            const analysis = await analyzeFrameWithGemini(frame.base64Data);
-                            if (analysis && analysis.vehicleDetected) {
-                                const added = addVehicleRecord(analysis, frame.dataUrl, t);
-                                if (added) addedCount++;
-                            }
-                        } catch (frameErr) {
-                            console.warn(`Błąd na klatce ${t}s:`, frameErr);
-                        }
+                const s = JSON.parse(AndroidBridge.getOfflineAnalysisStatus());
+                const pct = s.durationMs > 0 ? Math.min(100, Math.round(s.lastTimestampMs * 100 / s.durationMs)) : 0;
+                const candidates = JSON.parse(s.results || '[]');
+                const plates = Array.isArray(candidates) ? candidates : [];
+                offlineStatus.textContent = `${s.status} · ${pct}% · przeanalizowane klatki: ${s.processedFrames}`;
+                offlineCandidates.replaceChildren();
+                if (plates.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'text-slate-500';
+                    empty.textContent = 'Nie znaleziono jeszcze kandydatów.';
+                    offlineCandidates.appendChild(empty);
+                } else {
+                    for (const candidate of plates) {
+                        const row = document.createElement('div');
+                        row.className = 'flex flex-wrap justify-between gap-2 rounded-md border border-slate-800 bg-slate-900 px-2 py-1';
+                        const plate = document.createElement('strong');
+                        plate.className = 'font-mono text-emerald-300';
+                        plate.textContent = candidate.display || candidate.plate || 'Nieznana tablica';
+                        const details = document.createElement('span');
+                        details.className = 'text-slate-400';
+                        const vehicleLabel = candidate.vehicleType && candidate.vehicleType !== 'NIEOKREŚLONY' ? candidate.vehicleType : 'pojazd nieprzypisany';
+                        const vehicleScore = Number(candidate.vehicleConfidence || 0);
+                        details.textContent = `${vehicleLabel} · obserwacje: ${candidate.sightings || 1} · ostatnio: ${formatTime((candidate.lastSeenMs || 0) / 1000)}${vehicleScore > 0 ? ` · detekcja pojazdu ${Math.round(vehicleScore * 100)}%` : ''}`;
+                        row.append(plate, details);
+                        offlineCandidates.appendChild(row);
                     }
                 }
-
-                progressBar.style.width = stopRequested ? progressBar.style.width : '100%';
-                progressPercent.textContent = stopRequested ? progressPercent.textContent : '100%';
-                progressStatusText.innerHTML = stopRequested
-                    ? `<i class="fa-solid fa-circle-pause text-amber-400"></i> Przerwano`
-                    : `<i class="fa-solid fa-circle-check text-emerald-400"></i> Zakończono`;
-
-                showAlert(
-                    stopRequested
-                        ? `Skanowanie zatrzymane. Przeanalizowano ${scannedCount} klatek, dodano ${addedCount} pojazdów.`
-                        : `Skanowanie zakończone! Przeanalizowano ${scannedCount} klatek, wykryto i dodano ${addedCount} nowych pojazdów.`,
-                    'success'
-                );
-            } finally {
-                isScanning = false;
-                autoScanBtn.classList.remove('hidden');
-                stopScanBtn.classList.add('hidden');
-                manualScanBtn.disabled = false;
-                videoContainer.classList.remove('scanning');
-                setStatus('Gotowy do pracy');
-            }
-        });
-
-        stopScanBtn.addEventListener('click', () => {
-            if (isScanning) {
-                stopRequested = true;
-                progressStatusText.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Zatrzymywanie...`;
-            }
-        });
-
-        // Pomocnicza funkcja do oczekiwania na przeskok wideo
-        function seekVideo(timeInSeconds) {
-            return new Promise((resolve) => {
-                const onSeeked = () => {
-                    videoPlayer.removeEventListener('seeked', onSeeked);
-                    // Krótkie opóźnienie aby upewnić się, że klatka została wyrenderowana
-                    setTimeout(resolve, 150);
-                };
-                videoPlayer.addEventListener('seeked', onSeeked);
-                videoPlayer.currentTime = timeInSeconds;
-            });
+                if (['COMPLETED', 'STOPPED'].includes(s.status) || String(s.status).startsWith('ERROR')) {
+                    if (offlinePollTimer) clearInterval(offlinePollTimer);
+                    offlinePollTimer = null;
+                    autoScanBtn.classList.remove('hidden');
+                    stopScanBtn.classList.add('hidden');
+                }
+            } catch (e) { offlineStatus.textContent = 'Nie można pobrać statusu analizy.'; }
         }
+        autoScanBtn.addEventListener('click', () => {
+            if (!window.AndroidBridge || !AndroidBridge.startOfflineAnalysis) {
+                showAlert('Lokalna analiza w tle wymaga aplikacji Android.', 'error'); return;
+            }
+            const status = AndroidBridge.startOfflineAnalysis(parseInt(intervalSelect.value, 10) || 2);
+            if (status !== 'STARTED') {
+                showAlert('Najpierw wybierz plik wideo z pamięci telefonu.', 'error'); return;
+            }
+            autoScanBtn.classList.add('hidden');
+            stopScanBtn.classList.remove('hidden');
+            offlineStatus.textContent = 'Zlecono lokalną analizę. Możesz odtwarzać nagranie niezależnie.';
+            if (offlinePollTimer) clearInterval(offlinePollTimer);
+            refreshOfflineStatus();
+            offlinePollTimer = setInterval(refreshOfflineStatus, 2000);
+        });
+        stopScanBtn.addEventListener('click', () => {
+            if (window.AndroidBridge && AndroidBridge.stopOfflineAnalysis) AndroidBridge.stopOfflineAnalysis();
+            offlineStatus.textContent = 'Wysyłanie polecenia zatrzymania…';
+        });
 
         // Renderowanie wyników z uwzględnieniem filtra wyszukiwania
         function renderResults() {
@@ -817,9 +825,7 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
                                     </div>
                                     <div class="license-plate-text">${escapeHtml(v.licensePlate)}</div>
                                 </div>
-                                <button onclick="jumpToTime(${v.videoTimeSec})" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/20 hover:text-sky-300 text-slate-400 border border-slate-700 transition" title="Przejdź do tego momentu na nagraniu">
-                                    <i class="fa-solid fa-play text-[9px] mr-1"></i>Skocz
-                                </button>
+                                ${v.source !== 'Kamera IP' ? `<button onclick="jumpToTime(${v.videoTimeSec})" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/20 hover:text-sky-300 text-slate-400 border border-slate-700 transition" title="Przejdź do tego momentu na nagraniu"><i class="fa-solid fa-play text-[9px] mr-1"></i>Skocz</button>` : '<span class="text-[10px] text-emerald-400">KAMERA IP</span>'}
                             </div>
 
                             <!-- Marka, model, kolor -->
@@ -886,7 +892,7 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
             document.getElementById('modalDetails').innerHTML = `
                 <div><span class="text-slate-500">Kolor:</span> <span class="text-white">${escapeHtml(v.color)}</span></div>
                 <div><span class="text-slate-500">Nadwozie:</span> <span class="text-white">${escapeHtml(v.bodyType)}</span></div>
-                <div><span class="text-slate-500">Czas na wideo:</span> <span class="text-emerald-400 font-mono">${v.videoTimeFormatted}</span></div>
+                <div><span class="text-slate-500">Czas na wideo:</span> <span class="text-emerald-400 font-mono">${v.source === 'Kamera IP' ? 'LIVE' : v.videoTimeFormatted}</span></div>
                 <div><span class="text-slate-500">Data rejestracji:</span> <span class="text-white font-mono">${v.recordedAt}</span></div>
                 ${v.features.length > 0 ? `<div class="w-full"><span class="text-slate-500">Cechy:</span> <span class="text-slate-200">${v.features.map(escapeHtml).join(', ')}</span></div>` : ''}
             `;
@@ -911,9 +917,10 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
         exportCsvBtn.addEventListener('click', () => {
             if (detectedVehicles.length === 0) return;
 
-            const headers = ['Data rejestracji', 'Czas na wideo', 'Tablica rejestracyjna', 'Marka i model', 'Kolor', 'Typ nadwozia', 'Cechy charakterystyczne'];
+            const headers = ['Data rejestracji', 'Źródło', 'Czas na wideo', 'Tablica rejestracyjna', 'Marka i model', 'Kolor', 'Typ nadwozia', 'Cechy charakterystyczne'];
             const rows = detectedVehicles.map(v => [
                 v.recordedAt,
+                v.source || 'Wideo',
                 v.videoTimeFormatted,
                 v.licensePlate,
                 v.makeModel,
@@ -924,20 +931,72 @@ Zwróć odpowiedź WYŁĄCZNIE w formacie JSON zgodnym ze schematem. Jeśli na z
 
             // Dodanie BOM dla poprawnego wyświetlania polskich znaków w Excelu
             const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-
-            const link = document.createElement('a');
-            link.href = url;
             const dateStr = new Date().toISOString().slice(0, 10);
-            link.download = `ALPR_raport_pojazdow_${dateStr}.csv`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-
-            showAlert('Raport CSV został wygenerowany i pobrany.', 'success');
+            const filename = `ALPR_raport_pojazdow_${dateStr}.csv`;
+            if (window.AndroidBridge && AndroidBridge.saveCsv) {
+                AndroidBridge.saveCsv(csvContent, filename);
+            } else {
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = filename;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            }
+            showAlert('Raport CSV został wygenerowany.', 'success');
         });
+        // Kamera RTSP: natywny odtwarzacz Android Media3 przekazuje klatki do tego samego analizatora AI.
+        let rtspConnected = false;
+        async function analyzeLiveFrame() {
+            if (!window.AndroidBridge || !AndroidBridge.captureRtspFrame) {
+                showAlert('Podgląd RTSP jest dostępny w aplikacji Android.', 'error'); return;
+            }
+            try {
+                const encoded = AndroidBridge.captureRtspFrame();
+                if (!encoded) { showAlert('Brak klatki z kamery. Sprawdź połączenie RTSP.', 'error'); return; }
+                const dataUrl = 'data:image/jpeg;base64,' + encoded;
+                const result = await analyzeFrameWithGemini(encoded);
+                if (result && result.vehicleDetected) {
+                    const added = addVehicleRecord(result, dataUrl, 0, new Date());
+                    showAlert(added ? `Kamera na żywo: ${result.makeModel} (${result.licensePlate})` : `Pominięto duplikat: ${result.licensePlate}`, added ? 'success' : 'info');
+                } else showAlert('Na aktualnej klatce nie wykryto pojazdu.', 'info');
+            } catch (e) { showAlert('Błąd analizy kamery: ' + e.message, 'error'); }
+        }
+        document.getElementById('rtspConnect').addEventListener('click', () => {
+            const host = document.getElementById('rtspHost').value.trim();
+            const port = document.getElementById('rtspPort').value.trim() || '554';
+            const user = document.getElementById('rtspUser').value;
+            const pass = document.getElementById('rtspPass').value;
+            const path = document.getElementById('rtspPath').value.trim() || '/';
+            if (!host) { showAlert('Wpisz adres kamery IP.', 'error'); return; }
+            if (!window.AndroidBridge) { showAlert('Połączenie RTSP działa w aplikacji Android.', 'error'); return; }
+            const credentials = user ? encodeURIComponent(user) + ':' + encodeURIComponent(pass) + '@' : '';
+            const cleanPath = path.startsWith('/') ? path : '/' + path;
+            const url = `rtsp://${credentials}${host}:${port}${cleanPath}`;
+            AndroidBridge.startRtsp(url);
+            document.getElementById('rtspStatus').textContent = 'Łączenie…';
+        });
+        document.getElementById('rtspDisconnect').addEventListener('click', () => {
+            if (window.AndroidBridge) AndroidBridge.stopRtsp();
+            rtspConnected = false;
+            document.getElementById('rtspStatus').textContent = 'Rozłączono';
+        });
+        document.getElementById('rtspAnalyze').addEventListener('click', analyzeLiveFrame);
+        document.getElementById('saveGeminiKey').addEventListener('click', () => {
+            const key = document.getElementById('geminiKey').value.trim();
+            if (!key) { showAlert('Wklej klucz Gemini API.', 'error'); return; }
+            if (window.AndroidBridge && AndroidBridge.saveGeminiApiKey) AndroidBridge.saveGeminiApiKey(key);
+            else localStorage.setItem('alpr_gemini_key', key);
+            document.getElementById('geminiKey').value = '';
+            showAlert('Klucz Gemini został zapisany.', 'success');
+        });
+        window.onNativeRtspStatus = function(message) {
+            document.getElementById('rtspStatus').textContent = message;
+            if (message === 'Połączono') rtspConnected = true;
+        };
     </script>
 </body>
 </html>
